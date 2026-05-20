@@ -1,0 +1,228 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users
+    // Document ID: userId (auth.uid)
+    // Fields:
+    //   - uid: string (required)
+    //   - displayName: string (required)
+    //   - email: string (required)
+    //   - photoURL: string (optional)
+    //   - createdAt: timestamp (required)
+    //
+    // Collection: quests
+    // Document ID: questId
+    // Fields:
+    //   - id: string (required)
+    //   - title: string (required)
+    //   - description: string (optional)
+    //   - creatorId: string (required)
+    //   - creatorName: string (required)
+    //   - creatorPhoto: string (optional)
+    //   - status: string (required, 'pending' | 'completed')
+    //   - isPublic: bool (required)
+    //   - createdAt: timestamp (required)
+    //   - completedBy: list (optional)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && request.auth.uid == resource.data.creatorId;
+    }
+
+    function isValidUser(data) {
+      let fields = ['uid', 'displayName', 'email', 'photoURL', 'createdAt', 'friends', 'lastSeen', 'lastLoginDate', 'xp', 'weeklyXp', 'level', 'badges', 'role', 'activeQuestIds', 'banned', 'banExpiresAt', 'streak'];
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt']) &&
+             data.keys().hasOnly(fields) &&
+             data.uid is string && data.uid.size() > 0 &&
+             (data.displayName == null || (data.displayName is string && data.displayName.size() < 100)) &&
+             data.email is string && data.email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$") &&
+             data.createdAt is timestamp &&
+             (!('photoURL' in data) || data.photoURL == null || data.photoURL is string) &&
+             (!('friends' in data) || data.friends is list) &&
+             (!('lastSeen' in data) || data.lastSeen is timestamp) &&
+             (!('lastLoginDate' in data) || data.lastLoginDate is string) &&
+             (!('xp' in data) || data.xp is number) &&
+             (!('weeklyXp' in data) || data.weeklyXp is number) &&
+             (!('level' in data) || data.level is number) &&
+             (!('badges' in data) || data.badges is list) &&
+             (!('role' in data) || data.role in ['admin', 'beta']) &&
+             (!('activeQuestIds' in data) || data.activeQuestIds is list) &&
+             (!('banned' in data) || data.banned is bool) &&
+             (!('banExpiresAt' in data) || data.banExpiresAt == null || data.banExpiresAt is timestamp) &&
+             (!('streak' in data) || data.streak is number);
+    }
+
+    function isValidQuest(data) {
+      let requiredFields = ['title', 'creatorId', 'creatorName', 'status', 'isPublic', 'createdAt', 'visibility', 'deadline'];
+      let allFields = ['title', 'creatorId', 'creatorName', 'status', 'isPublic', 'createdAt', 'visibility', 'deadline', 'description', 'creatorPhoto', 'completedBy', 'rejectedBy', 'id'];
+      
+      return data.keys().hasAll(requiredFields) &&
+             data.keys().hasOnly(allFields) &&
+             data.title is string && data.title.size() > 0 && data.title.size() < 200 &&
+             data.creatorId is string && data.creatorId == request.auth.uid &&
+             data.creatorName is string && data.creatorName.size() > 0 &&
+             data.status in ['pending', 'accepted', 'completed', 'rejected', 'expired'] &&
+             data.isPublic is bool &&
+             data.visibility in ['public', 'squad', 'private'] &&
+             data.isPublic == (data.visibility == 'public') &&
+             data.createdAt is timestamp &&
+             data.deadline is timestamp &&
+             (!('description' in data) || (data.description is string && data.description.size() < 2000)) &&
+             (!('creatorPhoto' in data) || (data.creatorPhoto is string)) &&
+             (!('completedBy' in data) || data.completedBy is list) &&
+             (!('rejectedBy' in data) || data.rejectedBy is list);
+    }
+
+    function isValidComment(data) {
+      let fields = ['questId', 'userId', 'userName', 'text', 'createdAt', 'id'];
+      return data.keys().hasAll(['questId', 'userId', 'userName', 'text', 'createdAt']) &&
+             data.keys().hasOnly(fields) &&
+             data.questId is string &&
+             data.userId == request.auth.uid &&
+             data.userName is string &&
+             data.text is string && data.text.size() > 0 && data.text.size() < 1000 &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidMessage(data) {
+      let fields = ['senderId', 'receiverId', 'text', 'createdAt', 'chatId', 'participants', 'id'];
+      return data.keys().hasAll(['senderId', 'receiverId', 'text', 'createdAt', 'chatId', 'participants']) &&
+             data.keys().hasOnly(fields) &&
+             data.senderId == request.auth.uid &&
+             data.receiverId is string &&
+             data.text is string && data.text.size() > 0 && data.text.size() < 2000 &&
+             data.createdAt is timestamp &&
+             data.chatId is string &&
+             data.participants is list && data.participants.size() == 2 &&
+             request.auth.uid in data.participants;
+    }
+
+    function isValidSquad(data) {
+      let fields = ['name', 'creatorId', 'memberIds', 'createdAt', 'id', 'streak', 'logoUrl'];
+      return data.keys().hasAll(['name', 'creatorId', 'memberIds', 'createdAt', 'logoUrl']) &&
+             data.keys().hasOnly(fields) &&
+             data.name is string && data.name.size() > 0 && data.name.size() < 100 &&
+             data.creatorId == request.auth.uid &&
+             data.memberIds is list && data.memberIds.size() <= 50 &&
+             request.auth.uid in data.memberIds &&
+             data.createdAt is timestamp &&
+             data.logoUrl is string &&
+             (!('streak' in data) || data.streak is number);
+    }
+
+    function isValidProof(data) {
+      let fields = ['imageUrl', 'uploaderId', 'uploaderName', 'votes', 'status', 'createdAt', 'id'];
+      return data.keys().hasAll(['imageUrl', 'uploaderId', 'uploaderName', 'votes', 'status', 'createdAt']) &&
+             data.keys().hasOnly(fields) &&
+             data.imageUrl is string &&
+             data.uploaderId == request.auth.uid &&
+             data.uploaderName is string &&
+             data.votes is map &&
+             data.votes.approves is list &&
+             data.votes.rejects is list &&
+             data.status in ['pending', 'approved', 'rejected'] &&
+             data.createdAt is timestamp;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() &&
+        (request.auth.token.email == "ayoubbichri2009@gmail.com" && request.auth.token.email_verified == true);
+    }
+
+    function isFriend(userId) {
+      let userPath = /databases/$(database)/documents/users/$(request.auth.uid);
+      return isAuthenticated() && 
+             exists(userPath) && 
+             ('friends' in get(userPath).data) && 
+             (userId in get(userPath).data.friends);
+    }
+
+    function canReadQuest(questData) {
+      return isAdmin() ||
+             (questData.get('visibility', '') == 'public') || 
+             (questData.get('isPublic', false) == true) || 
+             (questData.get('creatorId', '') == request.auth.uid) || 
+             isFriend(questData.get('creatorId', ''));
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isAuthenticated();
+      allow create: if isOwner(userId) && isValidUser(request.resource.data) && request.resource.data.uid == userId;
+      allow update: if (isOwner(userId) || isAdmin()) && isValidUser(request.resource.data) && 
+                    request.resource.data.uid == resource.data.uid &&
+                    request.resource.data.createdAt == resource.data.createdAt;
+    }
+
+    match /quests/{questId} {
+      allow read: if isAuthenticated() && canReadQuest(resource.data);
+      allow create: if isAuthenticated() && isValidQuest(request.resource.data);
+      allow update: if isAuthenticated() && (
+        // Creator can update everything
+        (isDocOwner() || isAdmin()) && isValidQuest(request.resource.data) && request.resource.data.createdAt == resource.data.createdAt ||
+        // Others can update 'status', 'completedBy', 'rejectedBy' if they can read it
+        (canReadQuest(resource.data) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'completedBy', 'rejectedBy']))
+      );
+      allow delete: if isDocOwner() || isAdmin();
+
+      match /comments/{commentId} {
+        allow read: if isAuthenticated() && canReadQuest(get(/databases/$(database)/documents/quests/$(questId)).data);
+        allow create: if isAuthenticated() && isValidComment(request.resource.data);
+        allow delete: if isAdmin() || request.auth.uid == resource.data.userId;
+      }
+
+      match /proofs/{proofId} {
+        allow read: if isAuthenticated() && canReadQuest(get(/databases/$(database)/documents/quests/$(questId)).data);
+        allow create: if isAuthenticated() && isValidProof(request.resource.data);
+        allow update: if isAuthenticated() && (
+          // Admin or uploader can update status
+          (isAdmin() || request.auth.uid == resource.data.uploaderId) ||
+          // Others can only update votes
+          (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['votes']))
+        );
+        allow delete: if isAdmin() || request.auth.uid == resource.data.uploaderId;
+      }
+    }
+
+    match /messages/{messageId} {
+      allow read: if isAuthenticated() && (
+        isAdmin() || 
+        request.auth.uid == resource.data.senderId || 
+        request.auth.uid == resource.data.receiverId ||
+        (resource.data.get('participants', [])).hasAny([request.auth.uid])
+      );
+      allow create: if isAuthenticated() && isValidMessage(request.resource.data);
+    }
+
+    match /squads/{squadId} {
+      allow read: if isAuthenticated() && (isAdmin() || request.auth.uid in resource.data.memberIds);
+      allow create: if isAuthenticated() && isValidSquad(request.resource.data);
+      allow update: if isAuthenticated() && (request.auth.uid == resource.data.creatorId || isAdmin()) && isValidSquad(request.resource.data);
+      allow delete: if isAuthenticated() && (request.auth.uid == resource.data.creatorId || isAdmin());
+    }
+
+    match /config/{configId} {
+      allow read: if isAuthenticated();
+      allow write: if isAdmin();
+    }
+  }
+}

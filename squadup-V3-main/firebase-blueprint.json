@@ -1,0 +1,145 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile information",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "photoURL": { "type": "string" },
+        "friends": { "type": "array", "items": { "type": "string" }, "description": "Array of friend UIDs" },
+        "lastSeen": { "type": "string", "format": "date-time", "description": "Last time user was active" },
+        "lastLoginDate": { "type": "string", "description": "YYYY-MM-DD of last login for daily bonus" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "xp": { "type": "number", "description": "Experience points" },
+        "weeklyXp": { "type": "number", "description": "XP earned this week" },
+        "level": { "type": "number", "description": "User level" },
+        "badges": { "type": "array", "items": { "type": "string" }, "description": "Badges earned by the user" },
+        "activeQuestIds": { "type": "array", "items": { "type": "string" }, "description": "Quests currently in progress" }
+      },
+      "required": ["uid", "displayName", "email"]
+    },
+    "Quest": {
+      "title": "Quest",
+      "description": "A side quest created by a user",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "creatorId": { "type": "string" },
+        "creatorName": { "type": "string" },
+        "creatorPhoto": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "accepted", "completed", "rejected", "expired"] },
+        "visibility": { "type": "string", "enum": ["public", "squad", "private"] },
+        "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "deadline": { "type": "string", "format": "date-time", "description": "2 weeks from creation" },
+        "completedBy": { "type": "array", "items": { "type": "string" } },
+        "rejectedBy": { "type": "array", "items": { "type": "string" }, "description": "Users who rejected this quest" }
+      },
+      "required": ["title", "creatorId", "status"]
+    },
+    "Comment": {
+      "title": "Comment",
+      "description": "A comment on a quest",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "questId": { "type": "string" },
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "userPhoto": { "type": "string" },
+        "text": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["questId", "userId", "text"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "A direct message between friends",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "senderId": { "type": "string" },
+        "receiverId": { "type": "string" },
+        "text": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "chatId": { "type": "string", "description": "Unique ID for the 1-to-1 chat" }
+      },
+      "required": ["senderId", "receiverId", "text"]
+    },
+    "Squad": {
+      "title": "Squad",
+      "description": "A named group of friends",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "creatorId": { "type": "string" },
+        "memberIds": { "type": "array", "items": { "type": "string" } },
+        "streak": { "type": "number", "default": 0 },
+        "logoUrl": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "creatorId", "memberIds", "logoUrl"]
+    },
+    "Proof": {
+      "title": "Proof",
+      "description": "Proof of quest completion",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "uploaderId": { "type": "string" },
+        "uploaderName": { "type": "string" },
+        "votes": { 
+          "type": "object",
+          "properties": {
+            "approves": { "type": "array", "items": { "type": "string" } },
+            "rejects": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      }
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User profiles"
+    },
+    "/quests/{questId}": {
+      "schema": "Quest",
+      "description": "Quests created by users"
+    },
+    "/quests/{questId}/comments/{commentId}": {
+      "schema": "Comment",
+      "description": "Comments on a specific quest"
+    },
+    "/quests/{questId}/proofs/{proofId}": {
+      "schema": "Proof",
+      "description": "Proofs for a specific quest"
+    },
+    "/messages/{messageId}": {
+      "schema": "Message",
+      "description": "Direct messages"
+    },
+    "/squads/{squadId}": {
+      "schema": "Squad",
+      "description": "User squads"
+    },
+    "/config/leaderboard": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "lastWeeklyReset": { "type": "string", "format": "date-time" }
+        }
+      },
+      "description": "Global configuration for leaderboard"
+    }
+  }
+}
